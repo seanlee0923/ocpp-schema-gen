@@ -1,34 +1,34 @@
 # ocpp-schema-gen
 
 An independent generator that lets anyone verify, from scratch, that the 365 generated Go files
-in [github.com/seanlee0923/ocpp](https://github.com/seanlee0923/ocpp) (`ocpp-go`)'s `v16`/`v201`/
+in the [ocpp](https://github.com/seanlee0923/ocpp) repository's `v16`/`v201`/
 `v21` packages faithfully reflect the official Open Charge Alliance (OCA) JSON Schema.
 
 ## Why this exists
 
-`ocpp-go`'s generated types were originally produced by a one-off JavaScript tool that was
+`ocpp`'s generated types were originally produced by a one-off JavaScript tool that was
 deliberately deleted after use — it never survived into git history. All that remains is the
-SHA-256 checksum of the original OCA schema ZIP (see `ocpp-go/README.md`'s "OCA Schema 출처"
+SHA-256 checksum of the original OCA schema ZIP (see `ocpp/README.md`'s "OCA Schema 출처"
 section).
 
 A checksum only proves the *downloaded source schema* wasn't tampered with; it proves nothing
 about whether the Go code actually generated from that schema faithfully reflects its
 constraints. This repository closes that gap: starting from the same checksum-verified source
 schema, it reimplements the generator from scratch and produces output that is **byte-identical**
-to what's actually committed in `ocpp-go`. Instead of trusting a checksum, anyone can run this
-repository themselves and verify `ocpp-go` faithfully transcribes the schema.
+to what's actually committed in `ocpp`. Instead of trusting a checksum, anyone can run this
+repository themselves and verify `ocpp` faithfully transcribes the schema.
 
 ## Verified scope
 
-| OCPP version | Files | Byte-identical to `ocpp-go` |
+| OCPP version | Files | Byte-identical to `ocpp` |
 | --- | --- | --- |
 | 1.6 | 56 | ✅ |
 | 2.0.1 (Edition 4) | 128 | ✅ |
 | 2.1 (Edition 2) | 181 | ✅ |
 
 All three versions are independently reproducible via the steps below; all 365 generated files
-diff cleanly against `ocpp-go`'s actual committed files. As a further check, the generated files
-were substituted into `ocpp-go`'s own `v16`/`v201`/`v21` packages in place and `ocpp-go`'s real
+diff cleanly against `ocpp`'s actual committed files. As a further check, the generated files
+were substituted into `ocpp`'s own `v16`/`v201`/`v21` packages in place and `ocpp`'s real
 test suite (including `internal/validation`'s behavioral validation tests) was run unmodified
 against them, confirming behavioral equivalence too.
 
@@ -48,14 +48,14 @@ go run ./cmd/gen \
 # For 2.0.1 / 2.1, use the "Schema files:" path fetch.sh prints — their ZIPs nest
 # the JSON Schema files one level deeper inside their own inner ZIP.
 
-# 3. With ocpp-go checked out locally, diff the output against its real committed files.
-diff -rq .scratch/out16 /path/to/ocpp-go/v16 --exclude='*_test.go' --exclude=doc.go
+# 3. With ocpp checked out locally, diff the output against its real committed files.
+diff -rq .scratch/out16 /path/to/ocpp/v16 --exclude='*_test.go' --exclude=doc.go
 ```
 
 `*_test.go` and `doc.go` are out of scope for this generator — they're hand-written (tests and
 package documentation) and aren't derived from the schema.
 
-## Source schema SHA-256 (matches `ocpp-go/README.md`)
+## Source schema SHA-256 (matches `ocpp/README.md`)
 
 - OCPP 1.6 all files and errata ZIP:
   `2a1d80284ca60449e85951fc55bc0538b5d45bd6f97c6d9228745acacb52c11b`
@@ -77,12 +77,12 @@ scripts/fetch.sh        downloads the official ZIP, verifies its checksum, extra
 ```
 
 `.scratch/` is gitignored — this repo never commits OCA's copyrighted schema source or generated
-intermediate output (`ocpp-go` itself follows the same policy).
+intermediate output (`ocpp` itself follows the same policy).
 
 ## Out of scope
 
-- This repository is not wired into `ocpp-go`'s actual build/regeneration pipeline. It doesn't
-  replace `ocpp-go`'s `v16`/`v201`/`v21` files directly — its purpose is independently proving
+- This repository is not wired into `ocpp`'s actual build/regeneration pipeline. It doesn't
+  replace `ocpp`'s `v16`/`v201`/`v21` files directly — its purpose is independently proving
   reproducibility.
 - No OCPP versions other than 1.6, 2.0.1, and 2.1 are covered.
 
