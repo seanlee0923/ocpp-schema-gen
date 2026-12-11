@@ -1,6 +1,6 @@
 # ocpp-schema-gen
 
-An independent generator that lets anyone verify, from scratch, that the 365 generated Go files
+An independent generator that lets anyone verify, from scratch, that the 387 generated Go files
 in the [ocpp](https://github.com/seanlee0923/ocpp) repository's `v16`/`v201`/
 `v21` packages faithfully reflect the official Open Charge Alliance (OCA) JSON Schema.
 
@@ -23,10 +23,11 @@ repository themselves and verify `ocpp` faithfully transcribes the schema.
 | OCPP version | Files | Byte-identical to `ocpp` |
 | --- | --- | --- |
 | 1.6 | 56 | ✅ |
+| 1.6 Security Whitepaper (Edition 4) | 22 | ✅ |
 | 2.0.1 (Edition 4) | 128 | ✅ |
 | 2.1 (Edition 2) | 181 | ✅ |
 
-All three versions are independently reproducible via the steps below; all 365 generated files
+All of them are independently reproducible via the steps below; all 387 generated files
 diff cleanly against `ocpp`'s actual committed files. As a further check, the generated files
 were substituted into `ocpp`'s own `v16`/`v201`/`v21` packages in place and `ocpp`'s real
 test suite (including `internal/validation`'s behavioral validation tests) was run unmodified
@@ -35,37 +36,53 @@ against them, confirming behavioral equivalence too.
 ## Reproducing it yourself
 
 ```sh
-# 1. Download the official schema ZIP, verify its SHA-256, and extract it.
-./scripts/fetch.sh 1.6      # or 2.0.1 / 2.1
+# 1. Download the official ZIPs, verify their SHA-256, and extract them.
+./scripts/fetch.sh 1.6
+./scripts/fetch.sh 2.0.1
+./scripts/fetch.sh 2.1
 
-# 2. Generate Go files from that version's schema.
-go run ./cmd/gen \
-  -version 1.6 \
+# 2. Download the Security Whitepaper schemas by hand from
+#    https://openchargealliance.org/my-oca/ocpp/ and pass the file.
+./scripts/fetch.sh 1.6-security ~/Downloads/JSON_schemas.zip
+
+# 3. Generate the Go files. -out-dir must be empty or not exist.
+go run ./cmd/gen -version 1.6 -package v16 -out-dir .scratch/v16 \
   -schema-dir .scratch/ocpp1.6-raw/OCPP_1.6_documentation/schemas/json \
-  -out-dir   .scratch/out16 \
-  -package   v16
+  -schema-dir .scratch/ocpp1.6-security-raw/schema
+go run ./cmd/gen -version 2.0.1 -package v201 -out-dir .scratch/v201 \
+  -schema-dir .scratch/ocpp2.0.1-raw/json/OCPP-2.0.1_part3_JSON_schemas
+go run ./cmd/gen -version 2.1 -package v21 -out-dir .scratch/v21 \
+  -schema-dir .scratch/ocpp2.1-raw/json/OCPP-2.1_part3_JSON_schemas
 
-# For 2.0.1 / 2.1, use the "Schema files:" path fetch.sh prints — their ZIPs nest
-# the JSON Schema files one level deeper inside their own inner ZIP.
-
-# 3. With ocpp checked out locally, diff the output against its real committed files.
-diff -rq .scratch/out16 /path/to/ocpp/v16 --exclude='*_test.go' --exclude=doc.go
+# 4. Compare with the files committed in ocpp. No output means they match.
+for v in v16 v201 v21; do
+  diff -rq .scratch/$v /path/to/ocpp/$v --exclude='*_test.go' --exclude=doc.go
+done
 ```
 
 `*_test.go` and `doc.go` are out of scope for this generator — they're hand-written (tests and
 package documentation) and aren't derived from the schema.
 
-## Source schema SHA-256 (matches `ocpp/README.md`)
+The generator fails, rather than writing code, if it meets a JSON Schema keyword it does not
+understand or if two different schemas would get the same Go type name, so that no constraint
+goes missing silently.
+
+## Source schema SHA-256
 
 - OCPP 1.6 all files and errata ZIP:
   `2a1d80284ca60449e85951fc55bc0538b5d45bd6f97c6d9228745acacb52c11b`
-- OCPP 2.0.1 Edition 4 all files ZIP:
-  `192482c82a5e27a2319d2142be2d8c074b68a22851ff5a12d0541efc1eda775a`
-- OCPP 2.1 Edition 2 all files ZIP:
-  `a306ddcca06936ba9de3c1c436d728fc74289367aa1c393f73b0deb2180c217e`
+- OCPP 1.6 Security Whitepaper edition 4, `JSON_schemas.zip`:
+  `5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889`
+- OCPP 2.0.1 `OCPP-2.0.1_part3_JSON_schemas.zip`:
+  `6279c40b74929cce7fca439622194a8890a0d250de5665f3e4d80ef8529c51ce`
+- OCPP 2.1 `OCPP-2.1_part3_JSON_schemas.zip`:
+  `af012407f31f6e24600068c0f96759115a40eadcacb48e0a10eae8ccaf1cc499`
 
-`scripts/fetch.sh` checks the download against these values automatically and fails immediately
-on a mismatch.
+`scripts/fetch.sh` checks these values automatically and fails immediately on a mismatch.
+
+For 2.0.1 and 2.1 it checks the JSON Schema ZIP rather than the whole download: OCA replaces
+the whole ZIP with every errata release while the schema ZIP stays the same. So these differ from
+the whole-ZIP checksums in `ocpp/README.md`, which record the downloads of 2026-07-16.
 
 ## Layout
 

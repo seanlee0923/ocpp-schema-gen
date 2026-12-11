@@ -1,7 +1,7 @@
 # ocpp-schema-gen
 
 [ocpp](https://github.com/seanlee0923/ocpp)의
-`v16`/`v201`/`v21` 패키지에 들어있는 365개의 생성 Go 파일이 Open Charge Alliance(OCA) 공식
+`v16`/`v201`/`v21` 패키지에 들어있는 387개의 생성 Go 파일이 Open Charge Alliance(OCA) 공식
 JSON Schema를 실제로 충실히 반영하는지, 누구나 독립적으로 검증할 수 있게 만든 별도의
 생성기입니다.
 
@@ -23,10 +23,11 @@ checksum은 "내려받은 원본 스키마가 조작되지 않았다"는 것만 
 | OCPP 버전 | 대상 파일 수 | `ocpp`와 byte 단위 일치 |
 | --- | --- | --- |
 | 1.6 | 56 | ✅ |
+| 1.6 Security Whitepaper (Edition 4) | 22 | ✅ |
 | 2.0.1 (Edition 4) | 128 | ✅ |
 | 2.1 (Edition 2) | 181 | ✅ |
 
-세 버전 모두 아래 "재현 방법"의 절차로 직접 재현 가능하며, 생성된 365개 파일 전체가
+모두 아래 "재현 방법"의 절차로 직접 재현 가능하며, 생성된 387개 파일 전체가
 `ocpp`의 실제 커밋 파일과 diff 없이 일치함을 확인했습니다. 추가로, 생성된 파일들을
 `ocpp`의 `v16`/`v201`/`v21` 자리에 그대로 갈아 끼운 뒤 `ocpp`의 실제 테스트
 스위트(`internal/validation`의 검증 테스트 포함)를 그대로 돌려 동작까지 동일함을
@@ -35,37 +36,52 @@ checksum은 "내려받은 원본 스키마가 조작되지 않았다"는 것만 
 ## 재현 방법
 
 ```sh
-# 1. 공식 스키마 ZIP을 내려받고 SHA-256을 검증한 뒤 압축을 풉니다.
-./scripts/fetch.sh 1.6      # 또는 2.0.1 / 2.1
+# 1. 공식 ZIP을 내려받고 SHA-256을 검증한 뒤 압축을 풉니다.
+./scripts/fetch.sh 1.6
+./scripts/fetch.sh 2.0.1
+./scripts/fetch.sh 2.1
 
-# 2. 해당 버전의 스키마로부터 Go 파일을 생성합니다.
-go run ./cmd/gen \
-  -version 1.6 \
+# 2. Security Whitepaper의 스키마는 https://openchargealliance.org/my-oca/ocpp/ 에서
+#    직접 내려받아 파일 경로를 넘깁니다.
+./scripts/fetch.sh 1.6-security ~/Downloads/JSON_schemas.zip
+
+# 3. Go 파일을 생성합니다. -out-dir은 비어 있거나 없는 디렉터리여야 합니다.
+go run ./cmd/gen -version 1.6 -package v16 -out-dir .scratch/v16 \
   -schema-dir .scratch/ocpp1.6-raw/OCPP_1.6_documentation/schemas/json \
-  -out-dir   .scratch/out16 \
-  -package   v16
+  -schema-dir .scratch/ocpp1.6-security-raw/schema
+go run ./cmd/gen -version 2.0.1 -package v201 -out-dir .scratch/v201 \
+  -schema-dir .scratch/ocpp2.0.1-raw/json/OCPP-2.0.1_part3_JSON_schemas
+go run ./cmd/gen -version 2.1 -package v21 -out-dir .scratch/v21 \
+  -schema-dir .scratch/ocpp2.1-raw/json/OCPP-2.1_part3_JSON_schemas
 
-# 2.0.1 / 2.1은 fetch.sh가 출력하는 "Schema files:" 경로를 -schema-dir로 사용하세요.
-# (내부적으로 한 겹 더 중첩된 ZIP을 풀어야 해서 경로가 한 단계 더 깊습니다.)
-
-# 3. ocpp를 checkout해 둔 상태에서, 생성 결과가 실제 커밋 파일과 동일한지 diff로 비교합니다.
-diff -rq .scratch/out16 /path/to/ocpp/v16 --exclude='*_test.go' --exclude=doc.go
+# 4. ocpp의 커밋된 파일과 비교합니다. 아무것도 출력되지 않으면 일치합니다.
+for v in v16 v201 v21; do
+  diff -rq .scratch/$v /path/to/ocpp/$v --exclude='*_test.go' --exclude=doc.go
+done
 ```
 
 `*_test.go`와 `doc.go`는 이 생성기의 대상이 아닙니다 (각각 손으로 작성된 테스트와
 패키지 문서이며, 스키마에서 유도되지 않습니다).
 
-## 원본 스키마 SHA-256 (`ocpp/README.md`와 동일)
+생성기는 모르는 JSON Schema 키워드를 만나거나, 서로 다른 두 스키마가 같은 Go 타입
+이름이 되면 코드를 만들지 않고 실패합니다. 제약이 조용히 빠지지 않게 하기 위해서입니다.
+
+## 원본 스키마 SHA-256
 
 - OCPP 1.6 all files and errata ZIP:
   `2a1d80284ca60449e85951fc55bc0538b5d45bd6f97c6d9228745acacb52c11b`
-- OCPP 2.0.1 Edition 4 all files ZIP:
-  `192482c82a5e27a2319d2142be2d8c074b68a22851ff5a12d0541efc1eda775a`
-- OCPP 2.1 Edition 2 all files ZIP:
-  `a306ddcca06936ba9de3c1c436d728fc74289367aa1c393f73b0deb2180c217e`
+- OCPP 1.6 Security Whitepaper edition 4, `JSON_schemas.zip`:
+  `5c69b84a5b4efe99d90a6c432034f726894c51a02203c274c00c361caf15a889`
+- OCPP 2.0.1 `OCPP-2.0.1_part3_JSON_schemas.zip`:
+  `6279c40b74929cce7fca439622194a8890a0d250de5665f3e4d80ef8529c51ce`
+- OCPP 2.1 `OCPP-2.1_part3_JSON_schemas.zip`:
+  `af012407f31f6e24600068c0f96759115a40eadcacb48e0a10eae8ccaf1cc499`
 
-`scripts/fetch.sh`가 다운로드 직후 이 값들과 자동으로 대조하며, 값이 다르면 즉시
-실패합니다.
+`scripts/fetch.sh`가 이 값들과 자동으로 대조하며, 값이 다르면 즉시 실패합니다.
+
+2.0.1과 2.1은 전체 ZIP이 아니라 그 안의 JSON Schema ZIP을 확인합니다. OCA는 errata를
+낼 때마다 전체 ZIP을 교체하지만 스키마 ZIP은 그대로이기 때문입니다. 그래서 `ocpp/README.md`에
+적힌 전체 ZIP의 checksum(2026-07-16에 받은 배포본)과는 다릅니다.
 
 ## 구조
 
