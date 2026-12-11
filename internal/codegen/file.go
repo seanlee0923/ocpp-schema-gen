@@ -14,18 +14,21 @@ import (
 
 // Payload describes one Request or Confirmation to generate.
 type Payload struct {
-	StructName string // e.g. "BootNotificationRequest"
-	ActionName string // e.g. "BootNotification"
-	SchemaName string // e.g. "BootNotification.json" or "BootNotificationResponse.json"
-	Package    string // e.g. "v16"
+	StructName  string // e.g. "BootNotificationRequest"
+	ActionName  string // e.g. "BootNotification"
+	SchemaName  string // e.g. "BootNotification.json" or "BootNotificationResponse.json"
+	Package     string // e.g. "v16"
 	VersionExpr string // e.g. "protocol.OCPP16"
-	Direction  string // "protocol.RequestPayload" or "protocol.ConfirmationPayload"
-	Schema     *jsonschema.Schema
+	Direction   string // "protocol.RequestPayload" or "protocol.ConfirmationPayload"
+	Schema      *jsonschema.Schema
 }
 
 // GenerateFile renders p as a complete, gofmt-formatted Go source file.
 func GenerateFile(p Payload) ([]byte, error) {
-	types := CollectTypes(p.Schema, p.StructName)
+	types, err := CollectTypes(p.Schema, p.StructName)
+	if err != nil {
+		return nil, err
+	}
 	schemaVarName := "schema" + p.StructName
 
 	needsCustomData := false

@@ -1,6 +1,10 @@
 package codegen
 
-import "github.com/seanlee0923/ocpp-schema-gen/internal/jsonschema"
+import (
+	"fmt"
+
+	"github.com/seanlee0923/ocpp-schema-gen/internal/jsonschema"
+)
 
 // Field is one Go struct field derived from a JSON Schema property.
 type Field struct {
@@ -73,10 +77,25 @@ type pendingChild struct {
 // *last* property, and CustomData is emitted third of four types, not
 // last) — proof the ordering must fall out of the same general rule, not
 // a hardcoded "always last" special case.
-func CollectTypes(schema *jsonschema.Schema, rootName string) []NamedType {
-	claimed := map[string]bool{rootName: true}
-	root, descendants := resolveStruct(schema, rootName, rootName, claimed)
-	return append([]NamedType{root}, descendants...)
+//
+// It fails if two schemas that differ would get the same type name, since only
+// one of them could be declared.
+func CollectTypes(schema *jsonschema.Schema, rootName string) ([]NamedType, error) {
+	claimed := map[string]string{rootName: shapeOf(&pendingChild{schema: schema})}
+	root, descendants, err := resolveStruct(schema, rootName, rootName, claimed)
+	if err != nil {
+		return nil, err
+	}
+	return append([]NamedType{root}, descendants...), nil
+}
+
+// shapeOf describes what a type is generated from, for telling whether two
+// uses of one name mean the same type.
+func shapeOf(child *pendingChild) string {
+	if child.isCustomData {
+		return "customData"
+	}
+	return FormatSchemaLiteral(child.schema)
 }
 
 // resolvedChild is one child subtree a struct's fields introduce: the
@@ -94,7 +113,7 @@ type resolvedChild struct {
 // returns the flattened descendant list in emission order: the resolved
 // child subtrees in *reverse* field order, each subtree's own types kept
 // contiguous and in its own (already-correct) order.
-func resolveStruct(schema *jsonschema.Schema, typeName, rootName string, claimed map[string]bool) (NamedType, []NamedType) {
+func resolveStruct(schema *jsonschema.Schema, typeName, rootName string, claimed map[string]string) (NamedType, []NamedType, error) {
 	required := make(map[string]bool, len(schema.Required))
 	for _, name := range schema.Required {
 		required[name] = true
@@ -112,17 +131,27 @@ func resolveStruct(schema *jsonschema.Schema, typeName, rootName string, claimed
 			GoType:   goType,
 			Required: required[jsonName],
 		})
-		if pending == nil || claimed[pending.name] {
+		if pending == nil {
 			continue
 		}
-		claimed[pending.name] = true
+		shape := shapeOf(pending)
+		if first, ok := claimed[pending.name]; ok {
+			if first != shape {
+				return NamedType{}, nil, fmt.Errorf("two different schemas would both be the type %s", pending.name)
+			}
+			continue
+		}
+		claimed[pending.name] = shape
 		switch {
 		case pending.isCustomData:
 			children = append(children, resolvedChild{named: NamedType{Kind: "customdata", Name: pending.name}})
 		case pending.isEnum:
 			children = append(children, resolvedChild{named: NamedType{Kind: "enum", Name: pending.name, EnumValues: pending.schema.Enum}})
 		default:
-			named, descendants := resolveStruct(pending.schema, pending.name, rootName, claimed)
+			named, descendants, err := resolveStruct(pending.schema, pending.name, rootName, claimed)
+			if err != nil {
+				return NamedType{}, nil, err
+			}
 			children = append(children, resolvedChild{named: named, descendants: descendants})
 		}
 	}
@@ -133,7 +162,7 @@ func resolveStruct(schema *jsonschema.Schema, typeName, rootName string, claimed
 		descendants = append(descendants, children[i].descendants...)
 	}
 
-	return NamedType{Kind: "struct", Name: typeName, Fields: fields}, descendants
+	return NamedType{Kind: "struct", Name: typeName, Fields: fields}, descendants, nil
 }
 
 // resolveFieldType returns the Go type expression for prop (a property of

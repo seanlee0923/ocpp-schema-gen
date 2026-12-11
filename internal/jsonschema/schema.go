@@ -110,8 +110,14 @@ func parseSchemaValue(decoder *json.Decoder, defs map[string]*Schema) (*Schema, 
 	if !ok || delim != '{' {
 		return nil, fmt.Errorf("expected a schema object, got %v", token)
 	}
+	return parseSchemaBody(decoder, defs)
+}
+
+// parseSchemaBody reads the rest of a schema object whose opening brace has
+// been consumed.
+func parseSchemaBody(decoder *json.Decoder, defs map[string]*Schema) (*Schema, error) {
 	schema := &Schema{AllowAdditional: true}
-	var ref string
+	var ref, sibling string
 	for decoder.More() {
 		keyToken, err := decoder.Token()
 		if err != nil {
@@ -127,6 +133,9 @@ func parseSchemaValue(decoder *json.Decoder, defs map[string]*Schema) (*Schema, 
 			}
 			continue
 		}
+		if !annotations[key] {
+			sibling = key
+		}
 		if err := assignField(decoder, schema, key, defs); err != nil {
 			return nil, fmt.Errorf("field %q: %w", key, err)
 		}
@@ -135,6 +144,11 @@ func parseSchemaValue(decoder *json.Decoder, defs map[string]*Schema) (*Schema, 
 		return nil, err
 	}
 	if ref != "" {
+		// The referenced definition replaces this object, so anything else
+		// that constrains it would be lost.
+		if sibling != "" {
+			return nil, fmt.Errorf("%q next to $ref %q is not supported", sibling, ref)
+		}
 		name := strings.TrimPrefix(ref, "#/definitions/")
 		resolved, ok := defs[name]
 		if !ok {
@@ -143,6 +157,15 @@ func parseSchemaValue(decoder *json.Decoder, defs map[string]*Schema) (*Schema, 
 		return resolved, nil
 	}
 	return schema, nil
+}
+
+// annotations are the keywords that do not constrain a value, so ignoring
+// them loses nothing. "additionalItems" has no effect when "items" is a single
+// schema, the only form this parser accepts.
+var annotations = map[string]bool{
+	"$schema": true, "$id": true, "id": true, "title": true, "javaType": true,
+	"comment": true, "description": true, "default": true, "additionalItems": true,
+	"definitions": true,
 }
 
 func assignField(decoder *json.Decoder, schema *Schema, key string, defs map[string]*Schema) error {
@@ -214,8 +237,9 @@ func assignField(decoder *json.Decoder, schema *Schema, key string, defs map[str
 		var discard any
 		return decoder.Decode(&discard)
 	default:
-		// Unrecognized keyword ($schema, $id, comment, description, ...):
-		// skip its value without interpreting it.
+		if !annotations[key] {
+			return fmt.Errorf("unsupported keyword: generating code without it would drop a constraint")
+		}
 		var discard any
 		return decoder.Decode(&discard)
 	}
@@ -291,37 +315,9 @@ func parseAdditionalProperties(decoder *json.Decoder, schema *Schema, defs map[s
 		if delim != '{' {
 			return fmt.Errorf("unexpected delimiter %q for additionalProperties", delim)
 		}
-		nested := &Schema{AllowAdditional: true}
-		var ref string
-		for decoder.More() {
-			keyToken, err := decoder.Token()
-			if err != nil {
-				return err
-			}
-			key, ok := keyToken.(string)
-			if !ok {
-				return fmt.Errorf("object key is not a string: %v", keyToken)
-			}
-			if key == "$ref" {
-				if err := decoder.Decode(&ref); err != nil {
-					return err
-				}
-				continue
-			}
-			if err := assignField(decoder, nested, key, defs); err != nil {
-				return err
-			}
-		}
-		if _, err := decoder.Token(); err != nil {
+		nested, err := parseSchemaBody(decoder, defs)
+		if err != nil {
 			return err
-		}
-		if ref != "" {
-			name := strings.TrimPrefix(ref, "#/definitions/")
-			resolved, ok := defs[name]
-			if !ok {
-				return fmt.Errorf("unresolved $ref %q", ref)
-			}
-			nested = resolved
 		}
 		schema.AdditionalSchema = nested
 		return nil
