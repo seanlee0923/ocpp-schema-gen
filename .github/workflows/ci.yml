@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  # OCA republishes its downloads, so check now and then even without a push.
+  schedule:
+    - cron: "0 3 1 * *"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test ./...
+
+  # Regenerates from the official downloads and compares with ocpp. The
+  # Security Whitepaper schemas can only be downloaded by hand, so their files
+  # are not covered here.
+  reproduce:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/checkout@v7
+        with:
+          repository: seanlee0923/ocpp
+          path: .scratch/ocpp
+      - run: |
+          for version in 1.6 2.0.1 2.1; do ./scripts/fetch.sh "$version"; done
+      - run: |
+          go run ./cmd/gen -version 1.6 -package v16 -out-dir .scratch/v16 \
+            -schema-dir .scratch/ocpp1.6-raw/OCPP_1.6_documentation/schemas/json
+          go run ./cmd/gen -version 2.0.1 -package v201 -out-dir .scratch/v201 \
+            -schema-dir .scratch/ocpp2.0.1-raw/json/OCPP-2.0.1_part3_JSON_schemas
+          go run ./cmd/gen -version 2.1 -package v21 -out-dir .scratch/v21 \
+            -schema-dir .scratch/ocpp2.1-raw/json/OCPP-2.1_part3_JSON_schemas
+      - run: |
+          failed=0
+          for package in v16 v201 v21; do
+            for file in .scratch/$package/*.go; do
+              cmp "$file" ".scratch/ocpp/$package/$(basename "$file")" || failed=1
+            done
+          done
+          exit $failed
