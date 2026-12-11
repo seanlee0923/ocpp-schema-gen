@@ -5,6 +5,10 @@
 // Usage:
 //
 //	go run ./cmd/gen -version 1.6 -schema-dir /path/to/schema/json -out-dir /path/to/out -package v16
+//
+// -schema-dir may be repeated to generate one package from several sets of
+// schemas. -out-dir must be empty or not exist, so that what is in it
+// afterwards is exactly what this run generated.
 package main
 
 import (
@@ -27,38 +31,70 @@ var versionExprs = map[string]string{
 
 func main() {
 	version := flag.String("version", "1.6", "OCPP version (1.6, 2.0.1, or 2.1)")
-	schemaDir := flag.String("schema-dir", "", "directory containing the official *.json schema files")
-	outDir := flag.String("out-dir", "", "directory to write generated .go files to")
+	var schemaDirs []string
+	flag.Func("schema-dir", "directory containing the official *.json schema files (repeatable)", func(dir string) error {
+		schemaDirs = append(schemaDirs, dir)
+		return nil
+	})
+	outDir := flag.String("out-dir", "", "empty or new directory to write generated .go files to")
 	pkg := flag.String("package", "", "Go package name for the generated files")
 	flag.Parse()
 
-	if *schemaDir == "" || *outDir == "" || *pkg == "" {
+	if len(schemaDirs) == 0 || *outDir == "" || *pkg == "" {
 		log.Fatal("-schema-dir, -out-dir, and -package are required")
 	}
 	versionExpr, ok := versionExprs[*version]
 	if !ok {
 		log.Fatalf("unsupported -version %q", *version)
 	}
-	if err := os.MkdirAll(*outDir, 0o755); err != nil {
-		log.Fatal(err)
-	}
-
-	entries, err := os.ReadDir(*schemaDir)
+	generated, err := generate(schemaDirs, *outDir, *pkg, versionExpr)
 	if err != nil {
 		log.Fatal(err)
 	}
+	fmt.Printf("generated %d files into %s\n", generated, *outDir)
+}
+
+// generate writes the files for every schema in schemaDirs into outDir and
+// returns how many there were.
+func generate(schemaDirs []string, outDir, pkg, versionExpr string) (int, error) {
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return 0, err
+	}
+	existing, err := os.ReadDir(outDir)
+	if err != nil {
+		return 0, err
+	}
+	if len(existing) > 0 {
+		return 0, fmt.Errorf("-out-dir %s is not empty; leftover files would make a comparison meaningless", outDir)
+	}
 
 	generated := 0
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
+	seen := map[string]string{} // schema file name -> directory it came from
+	for _, schemaDir := range schemaDirs {
+		entries, err := os.ReadDir(schemaDir)
+		if err != nil {
+			return 0, err
 		}
-		if err := generateOne(*schemaDir, *outDir, *pkg, versionExpr, entry.Name()); err != nil {
-			log.Fatalf("%s: %v", entry.Name(), err)
+		found := 0
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+				continue
+			}
+			if first, ok := seen[entry.Name()]; ok {
+				return 0, fmt.Errorf("%s is in both %s and %s", entry.Name(), first, schemaDir)
+			}
+			seen[entry.Name()] = schemaDir
+			if err := generateOne(schemaDir, outDir, pkg, versionExpr, entry.Name()); err != nil {
+				return 0, fmt.Errorf("%s: %w", entry.Name(), err)
+			}
+			found++
 		}
-		generated++
+		if found == 0 {
+			return 0, fmt.Errorf("no *.json schema files in %s", schemaDir)
+		}
+		generated += found
 	}
-	fmt.Printf("generated %d files into %s\n", generated, *outDir)
+	return generated, nil
 }
 
 func generateOne(schemaDir, outDir, pkg, versionExpr, fileName string) error {
