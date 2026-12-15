@@ -12,6 +12,10 @@ type Field struct {
 	GoName   string
 	GoType   string
 	Required bool
+	// EmptyArray is true for an array whose schema allows no items (no
+	// minItems, or minItems 0): an empty list is then a value of its own,
+	// which the generated code must write rather than leave out.
+	EmptyArray bool
 }
 
 // NamedType is one Go type this generator emits: a struct (from an object
@@ -126,10 +130,11 @@ func resolveStruct(schema *jsonschema.Schema, typeName, rootName string, claimed
 		goName := GoFieldName(jsonName)
 		goType, pending := resolveFieldType(prop, typeName, rootName, goName)
 		fields = append(fields, Field{
-			JSONName: jsonName,
-			GoName:   goName,
-			GoType:   goType,
-			Required: required[jsonName],
+			JSONName:   jsonName,
+			GoName:     goName,
+			GoType:     goType,
+			Required:   required[jsonName],
+			EmptyArray: prop.Type == "array" && (prop.MinItems == nil || *prop.MinItems == 0),
 		})
 		if pending == nil {
 			continue
