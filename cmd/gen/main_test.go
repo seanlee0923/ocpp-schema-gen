@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -53,5 +54,39 @@ func TestGenerateRefuses(t *testing.T) {
 				t.Fatal("generate() succeeded")
 			}
 		})
+	}
+}
+
+// An optional array that may be empty (no minItems) gets omitzero, so an
+// explicit [] is written; one that may not (minItems 1) and a required one
+// keep their tags.
+func TestOptionalArrayTags(t *testing.T) {
+	dir := t.TempDir()
+	schema := `{"type": "object", "properties": {
+		"mayBeEmpty": {"type": "array", "items": {"type": "string"}},
+		"zeroMinimum": {"type": "array", "minItems": 0, "items": {"type": "string"}},
+		"notEmpty": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+		"required": {"type": "array", "items": {"type": "string"}}
+	}, "required": ["required"]}`
+	if err := os.WriteFile(filepath.Join(dir, "GetLog.json"), []byte(schema), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "out")
+	if _, err := run([]string{dir}, out); err != nil {
+		t.Fatal(err)
+	}
+	source, err := os.ReadFile(filepath.Join(out, "get_log_request.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tag := range []string{
+		"`json:\"mayBeEmpty,omitzero\"`",
+		"`json:\"zeroMinimum,omitzero\"`",
+		"`json:\"notEmpty,omitempty\"`",
+		"`json:\"required\"`",
+	} {
+		if !strings.Contains(string(source), tag) {
+			t.Errorf("generated source has no %s:\n%s", tag, source)
+		}
 	}
 }

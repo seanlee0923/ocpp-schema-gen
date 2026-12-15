@@ -95,6 +95,13 @@ func writeStruct(b *strings.Builder, t NamedType) {
 			if !strings.HasPrefix(goType, "[]") && goType != "any" {
 				goType = "*" + goType
 			}
+			// omitempty would also leave out an empty slice. Where the
+			// schema allows an empty array (OCPP 1.6's optional arrays
+			// have no minItems), omitzero leaves out only a nil slice,
+			// so an explicit [] is written and a decoded [] is kept.
+			if field.EmptyArray {
+				omitempty = ",omitzero"
+			}
 		}
 		fmt.Fprintf(b, "\t%s %s `json:\"%s%s\"`\n", field.GoName, goType, field.JSONName, omitempty)
 	}
